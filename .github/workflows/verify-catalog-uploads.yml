@@ -1,0 +1,69 @@
+name: Verify production image uploads
+on:
+  push:
+    branches: [verify/catalog-photo-search-20261123]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - name: Upload public catalog photos and verify product results
+        shell: bash
+        env:
+          SITES: '{"ootdbuygrid":"/en/image-search/","litbuygrid":"/en/image-search/","itaobuygrid":"/en/image-search","orientdiggrid":"/en/image-search/","vigorbuygrid":"/en/image-search/","usfanstab":"/image-search/","eastmallbuygrid":"/en/image-search","superbuysheetindex":"/en/image-search/","hubbuysheetgrid":"/en/image-search/","bbdbuygrid":"/en/image-search/","kakobuyitemhub":"/?lang=en&visual=1","kakobuysheetgrid":"/en/image-search/","sugargoogrid":"/en/image-search/","hipobuytab":"/en/image-search","cnshoppergrid":"/en/image-search/","superbuygrid":"/image-search?lang=en","vigorbuybrowse":"/image-search/?lang=en","sugargoobrowse":"/en/image-search/","oopbuygrid":"/image-search","litbuytab":"/en/image-search","cnshopperbrowse":"/en/image-search","usfansgrid":"/en/image-search","lovegobuygrid":"/en/image-search","cssbuysheethub":"/en/image-search/","rizzitgotab":"/en/image-search/","joyagoogrid":"/en/image-search","orientdigtab":"/image-search/?lang=en","bbdbuyspreadsheethub":"/en/image-search/","itaobuysheetindex":"/en/image-search/","eastmallbuysheethub":"/en/image-search/"}'
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          cat > search.cjs <<'JS'
+          const { chromium } = require('playwright');
+          const fs = require('node:fs/promises');
+          const sites = JSON.parse(process.env.SITES);
+          async function test(browser, domain, path) {
+            const base = 'https://' + domain + '.com';
+            const context = await browser.newContext();
+            const page = await context.newPage();
+            const failures = [];
+            page.on('pageerror', error => failures.push(error.message));
+            page.on('response', response => {
+              if (response.status() >= 400 && response.url().startsWith(base)) failures.push(response.status()+' '+new URL(response.url()).pathname);
+            });
+            try {
+              await page.goto(base, { waitUntil: 'domcontentloaded' });
+              let photo = page.locator('a[href*="product"] img, a[href*="/item/"] img, a[href*="/p/"] img').first();
+              if (!(await photo.count())) {
+                const sheet = page.locator('a[href*="spreadsheet"], a[href*="/catalog/"]').first();
+                if (await sheet.count()) await sheet.click({timeout:8000}).catch(()=>{});
+              }
+              let src = await photo.getAttribute('src', { timeout: 10000 }).catch(()=>null);
+              const fallback = domain.endsWith('browse')||domain.endsWith('sheethub')||domain==='itaobuysheetindex'||domain==='orientdigtab' ? 'https://cnfanshp.com/uploads/allimg/20260417/1-26041G55S9251.jpg' : 'https://cnbuycha.com/uploads/allimg/20250830/1-250S01A41c04.jpg';
+              let picture = await context.request.get(src ? new URL(src,page.url()).href : fallback);
+              if (!picture.ok() || !picture.headers()['content-type']?.startsWith('image/')) picture=await context.request.get(fallback);
+              if(!picture.ok())throw Error('Failed to download fixture');
+              const data=await picture.body(), mime=picture.headers()['content-type'].split(';')[0];
+              await page.goto(base+path,{waitUntil:'domcontentloaded'});
+              const file=page.locator('input[type=file]').first();
+              await file.waitFor({state:'attached',timeout:20000});
+              const links=()=>Array.from(document.querySelectorAll('a[href]')).filter(a=>/\/(?:product|item|p)(?:\/|\?)/i.test(a.getAttribute('href')) && a.getClientRects().length).map(a=>a.href);
+              const before=new Set(await page.evaluate(links));
+              await file.setInputFiles({name:'catalog-photo.'+(mime==='image/png'?'png':mime==='image/webp'?'webp':'jpg'),mimeType:mime,buffer:data});
+              let after=[];
+              for(let i=0;i<90;i++){
+                await page.waitForTimeout(1200);
+                after=(await page.evaluate(links)).filter(a=>!before.has(a));
+                if(after.length)break;
+              }
+              const status=(await page.locator('main, dialog[open], body').first().innerText()).split('\n').filter(l=>/failed|error|no match|try again|unavailable|loading|download|comparing|progress/i.test(l)).slice(-4);
+              return {domain,result:after[0]||null,count:new Set(after).size,status,failures:failures.slice(0,6)};
+            } catch(e){return {domain,error:String(e).slice(0,350),failures:failures.slice(0,6)}} finally{await context.close()}
+          }
+          (async()=>{
+           const browser=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
+           const work=Object.entries(sites);
+           await Promise.all(Array.from({length:4},async()=>{
+             while(work.length){const [domain,path]=work.shift();console.log('SEARCH_RESULT '+JSON.stringify(await test(browser,domain,path)))}
+           }));
+           await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node search.cjs
