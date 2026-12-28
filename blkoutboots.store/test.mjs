@@ -31,3 +31,19 @@ await call('/talk/logout',post({},cookie))
 assert.equal((await call(topic,post({body:'hello'},cookie))).status,401)
 assert.equal((await call('http://www.blkoutboots.store/it/')).status,308)
 console.log('OK',maps.length,urls.size,'auth/comments/redirects')
+for(const url of urls){
+ const html=await (await call(url)).text()
+ const cfg=JSON.parse(html.split('const cfg=')[1].split(';function avatarArt')[0])
+ assert(cfg.pass)
+ const links=[...html.matchAll(/href="(https:\/\/blackedout.io\/product\/[^"]+)"/g)]
+ if(cfg.idx>=0)assert.equal(links.length,1)
+ assert(!html.includes('signin-with-chatgpt'))
+}
+for(const lang of ['en','de','fr','it']){
+ const res=await call('/sitemap-'+lang+'.xml')
+ assert(res.headers.get('content-type').startsWith('application/xml'))
+}
+assert.equal((await call('/sitemap-xx.xml')).status,404)
+let visitor=crypto.randomUUID()
+for(let i=0;i<2;i++)assert.equal((await (await call('/talk/read/nike-phantom-gx-2-wide-feet',post({visitor}))).json()).views,1)
+assert.equal((await call('/talk/login',post({...credentials,password:crypto.randomUUID()}))).status,401)

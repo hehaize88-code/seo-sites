@@ -1,0 +1,23 @@
+{
+  "name": "blkoutboots-store",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "blkoutboots.store",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.blkoutboots.store",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "blkoutboots-forum",
+      "database_id": "566b3523-63aa-47e8-bedd-d2ed85cf7e81"
+    }
+  ]
+}
