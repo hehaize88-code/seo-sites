@@ -78,7 +78,7 @@ async function api(req,env,u){
  }
  return reply({error:'Not found'},404);
 }
-export default {async fetch(req,env){
+const __boOriginalWorker = {async fetch(req,env){
  const u=new URL(req.url);
  if(u.hostname==='www.blackedout90.store'||(u.hostname==='blackedout90.store'&&u.protocol!=='https:'))return Response.redirect('https://blackedout90.store'+u.pathname+u.search,308);
  try{
@@ -89,4 +89,12 @@ export default {async fetch(req,env){
   let asset=ASSETS[path];if(!asset)return new Response('Not found',{status:404});
   let body=asset.body;if(path.endsWith('.html')&&u.hostname==='blackedout90.store'){const g='G-4NDVQF5SZE';body=body.replace('</head>','<script async src="https://www.googletagmanager.com/gtag/js?id='+g+'"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","'+g+'");</script></head>')}return new Response(body,{headers:{'content-type':asset.type,'cache-control':path.endsWith('.html')?'no-cache':'public,max-age=300','x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN',...(u.hostname==='blackedout90.store'?{}:{'x-robots-tag':'noindex'})}});
  }catch(e){console.error('Request failed',String(e));return reply({error:'The service is temporarily unavailable.'},500)}
+}};
+
+
+// UTM attribution for main-site product links only.
+export default {...__boOriginalWorker, async fetch(req,env,ctx){
+ const response=await __boOriginalWorker.fetch(req,env,ctx);
+ if(req.method!=='GET'||!response.body||!(response.headers.get('content-type')||'').toLowerCase().includes('text/html'))return response;
+ return new HTMLRewriter().on('a[href]',{element(el){try{const target=new URL(el.getAttribute('href'));if(target.protocol==='https:'&&target.hostname==='blackedout.io'&&target.pathname.startsWith('/product/')){target.searchParams.set('utm_source','blackedout90.store');target.searchParams.set('utm_medium','referral');target.searchParams.set('utm_campaign','blackedout_review_network');el.setAttribute('href',target.href);}}catch{}}}).transform(response);
 }};
